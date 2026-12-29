@@ -1,7 +1,7 @@
-<line x1="563.4" y1="78" x2="563.4" y2="268" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
-<line x1="600.5" y1="78" x2="600.5" y2="288" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
 <svg xmlns="http://www.w3.org/2000/svg" width="760" height="352" viewBox="0 0 760 352" font-family="-apple-system,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif" role="img" aria-label="점유 정확도: 27.1, 49.9, 54.5, 61.5퍼센트. 한 팀만 답할 때 58.3퍼센트, 기존 모델 65.2퍼센트">
 <rect width="760" height="352" fill="#fff"/>
+<line x1="563.4" y1="78" x2="563.4" y2="268" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
+<line x1="600.5" y1="78" x2="600.5" y2="288" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
 <text x="24" y="32" font-size="16" font-weight="700" fill="#203D35">세 가지 원인을 차례로 고치자 27.1%에서 61.5%가 됐습니다</text>
 <text x="24" y="52" font-size="12" fill="#50665E">YOLO26m 점유 정확도(%), 0~35초의 1,438프레임 전체 기준</text>
 <text x="24" y="97" font-size="13" font-weight="700" fill="#203D35">처음 상태</text><text x="24" y="113" font-size="11" fill="#50665E">공 하나만 고르고 첫 프레임으로 팀 결정</text>
