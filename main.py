@@ -73,7 +73,7 @@ def main():
         camera, cuts = zip(*scene)
         k = video_frames[0].shape[1] / 1280  # 기준값은 1280px 폭에서 정했습니다
         path = select_ball_path(
-            ball_candidates, camera, cuts, BallPathConfig(static_radius=12 * k, speed_scale=25 * k)
+            ball_candidates, camera, cuts, BallPathConfig(speed_scale=25 * k)
         )
         tracks["ball"] = [{} if np.isnan(b).any() else {1: {"bbox": b.tolist()}} for b in path]
     elif args.ball_method == "kalman":

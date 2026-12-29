@@ -2,17 +2,14 @@
 import numpy as np
 
 
-def nearest_player(players, ball_box, max_distance=70.0, depth_scale=2.0):
-    """
-    players: {ID: [x1, y1, x2, y2]}. 상자 아랫변(발)에서 공까지의 거리를 씁니다.
-    비스듬한 중계 화면에서는 세로 방향이 압축돼 보이므로 세로 차이를 depth_scale배로 셉니다.
-    """
+def nearest_player(players, ball_box, max_distance=70.0):
+    """players: {ID: [x1, y1, x2, y2]}. 상자 아래쪽 두 꼭짓점 중 공에 가까운 쪽까지의 거리를 씁니다."""
     if ball_box is None or np.isnan(ball_box).any():
         return None
     cx, cy = (ball_box[0] + ball_box[2]) / 2, (ball_box[1] + ball_box[3]) / 2
     best_id, best = None, max_distance
     for player_id, (x1, _, x2, y2) in players.items():
-        d = np.hypot(max(x1 - cx, 0.0, cx - x2), depth_scale * (y2 - cy))
+        d = min(np.hypot(x1 - cx, y2 - cy), np.hypot(x2 - cx, y2 - cy))
         if d < best:
             best_id, best = player_id, d
     return best_id

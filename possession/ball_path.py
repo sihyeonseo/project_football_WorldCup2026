@@ -2,10 +2,10 @@
 공 후보 여러 개 중에서 경기 공의 경로를 고릅니다.
 
 프레임마다 신뢰도 1위만 고르면 터치라인 옆 예비 공이나 순간 오탐이 섞입니다.
-여기서는 후보를 모두 남긴 뒤, 아래 세 가지를 합한 점수가 가장 큰 경로를 동적 계획법으로 찾습니다.
+여기서는 후보를 모두 남긴 뒤, 아래 두 가지를 합한 점수가 가장 큰 경로를 동적 계획법으로 찾습니다.
   1) 탐지 신뢰도
-  2) 카메라 이동을 빼도 제자리에 멈춰 있는가 (예비 공 감점)
-  3) 카메라 이동을 뺀 이동 거리가 자연스러운가
+  2) 카메라 이동을 뺀 이동 거리가 자연스러운가
+멈춰 있는 공을 감점하는 기능(static_penalty)도 있지만, 실험에서 효과가 일정하지 않아 기본값은 꺼 두었습니다.
 """
 from dataclasses import dataclass
 
@@ -18,7 +18,7 @@ class BallPathConfig:
     static_window: int = 45      # 앞뒤로 살펴볼 프레임 수
     static_radius: float = 12.0  # 이 거리(px) 안에 계속 있으면 멈춘 공으로 봅니다
     static_ratio: float = 0.6    # 창 안에서 같은 자리에 보인 프레임 비율
-    static_penalty: float = 3.0
+    static_penalty: float = 0.0  # 0이면 끔
     speed_scale: float = 25.0    # 프레임당 이동 거리(px)의 기준값
     jump_cap: float = 6.0        # 이동 감점의 상한. 오탐 하나가 뒤를 모두 막지 못하게 합니다
     max_gap: int = 30            # 이어 붙일 수 있는 최대 프레임 간격
@@ -55,7 +55,7 @@ def select_ball_path(candidates, camera=None, cuts=None, cfg=BallPathConfig()):
 
     boxes_in = [np.asarray(c, float).reshape(-1, 5) for c in candidates]
     centers = [np.stack([(c[:, 0] + c[:, 2]) / 2, (c[:, 1] + c[:, 3]) / 2], 1) - offset[t] for t, c in enumerate(boxes_in)]
-    static = static_candidates(centers, shot, cfg)
+    static = static_candidates(centers, shot, cfg) if cfg.static_penalty else [np.zeros(len(c)) for c in centers]
 
     best, back = [], []
     top_prev = (0.0, None)  # 지금까지 가장 좋은 경로의 점수와 끝점

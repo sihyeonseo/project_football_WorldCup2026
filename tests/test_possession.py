@@ -1,10 +1,10 @@
 import numpy as np
 
 from possession import (
+    BallPathConfig,
     accuracy_ceiling_by_label_flip,
     judge_possession,
     kit_team_ids,
-    nearest_player,
     score_possession,
     select_ball_path,
     vote_teams,
@@ -27,12 +27,11 @@ def test_first_false_detection_does_not_block_real_ball():
     assert not np.isnan(path[3:]).any()
 
 
-def test_static_spare_ball_is_ignored_even_with_higher_confidence():
-    """실제로 겪은 오류: 터치라인 옆 예비 공이 더 또렷해서 경기 공 대신 뽑혔습니다."""
+def test_static_penalty_ignores_spare_ball_when_enabled():
     camera = np.zeros((120, 2))
     camera[1:, 0] = 4  # 카메라가 움직여 예비 공도 화면에서는 움직입니다
     cands = [np.array([box(300 + 9 * i, 400, 0.35), box(200 + 4 * i, 100, 0.8)]) for i in range(120)]
-    path = select_ball_path(cands, camera=camera)
+    path = select_ball_path(cands, camera=camera, cfg=BallPathConfig(static_penalty=3.0))
     assert np.allclose(center(path[60]), (300 + 9 * 60, 400))
 
 
@@ -74,12 +73,6 @@ def test_label_flip_inflates_score():
     assert score_possession(pred, gt)["accuracy_all"] == 0
     old, flipped = accuracy_ceiling_by_label_flip(pred, gt)
     assert flipped and old["accuracy_all"] == 100
-
-
-def test_player_behind_the_ball_is_not_chosen():
-    """화면에서 바로 위(실제로는 먼 뒤쪽) 선수보다 옆에 있는 선수를 고릅니다."""
-    players = {"behind": [90, 20, 110, 75], "beside": [130, 50, 150, 104]}
-    assert nearest_player(players, [95, 95, 105, 105]) == "beside"
 
 
 def test_possession_is_held_but_reset_on_cut():

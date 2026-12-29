@@ -85,12 +85,12 @@ def cluster_teams(colors, tracks, n_init):
     return {p: [kit[int(k)] for k in km.predict([s[1:] for s in v])] for p, v in colors.items()}
 
 
-def nearest_foot_corner(players, ball_box, max_distance=70.0):
-    """예전 거리 규칙: 상자 아래쪽 두 꼭짓점 중 가까운 쪽, 가로와 세로를 같게 셉니다."""
+def nearest_foot_line(players, ball_box, max_distance=70.0, depth_scale=2.0):
+    """시도한 거리 규칙: 발 선분까지의 거리. 세로 방향은 압축돼 보이므로 depth_scale배로 셉니다."""
     if np.isnan(ball_box).any():
         return None
     cx, cy = (ball_box[0] + ball_box[2]) / 2, (ball_box[1] + ball_box[3]) / 2
-    dist = {i: min(np.hypot(b[0] - cx, b[3] - cy), np.hypot(b[2] - cx, b[3] - cy)) for i, b in players.items()}
+    dist = {i: np.hypot(max(b[0] - cx, 0.0, cx - b[2]), depth_scale * (b[3] - cy)) for i, b in players.items()}
     best = min(dist, key=dist.get, default=None)
     return best if best is not None and dist[best] < max_distance else None
 
@@ -102,16 +102,16 @@ def predict(features, model, n_init):
     votes = cluster_teams(features["colors"][model], tracks, n_init)
     first, major = {p: v[0] for p, v in votes.items()}, vote_teams(votes)
     cam, cuts = features["cam"], features["cut"]
-    old = {"nearest": nearest_foot_corner}
-    path = select_ball_path(balls, cam, cuts, BallPathConfig(static_penalty=0.0))
-    moving = select_ball_path(balls, cam, cuts)
+    path = select_ball_path(balls, cam, cuts)
+    moving = select_ball_path(balls, cam, cuts, BallPathConfig(static_penalty=3.0))
     return {
-        "1_original": judge_possession(tracks, top1_ball(balls, reset_after=None), first, **old),
-        "2_filter_reset": judge_possession(tracks, top1_ball(balls), first, **old),
-        "3_team_vote": judge_possession(tracks, top1_ball(balls), major, **old),
-        "4_ball_path": judge_possession(tracks, path, major, cuts=cuts, **old),
-        "5_static_ball": judge_possession(tracks, moving, major, cuts=cuts, **old),
-        "6_foot_distance": judge_possession(tracks, moving, major, cuts=cuts),
+        "1_original": judge_possession(tracks, top1_ball(balls, reset_after=None), first),
+        "2_filter_reset": judge_possession(tracks, top1_ball(balls), first),
+        "3_team_vote": judge_possession(tracks, top1_ball(balls), major),
+        "4_ball_path": judge_possession(tracks, path, major, cuts=cuts),
+        # 아래 두 가지는 시도했지만 채택하지 않았습니다
+        "5_static_ball": judge_possession(tracks, moving, major, cuts=cuts),
+        "6_foot_line": judge_possession(tracks, moving, major, cuts=cuts, nearest=nearest_foot_line),
     }
 
 
@@ -128,6 +128,9 @@ def main():
         fps = float(features["fps"])
         preds = {m: predict(features, m, int(35 * fps)) for m in features["tracks"]}
         if args.save:
+            # 정답이 있는 구간까지만 저장합니다
+            end = int(max(e for _, e, _ in labels["dev"] + labels["test"]) * fps)
+            preds = {m: {k: v[:end] for k, v in r.items()} for m, r in preds.items()}
             data = {"fps": fps, "runs": {m: {k: rle(v) for k, v in r.items()} for m, r in preds.items()}}
             PREDICTIONS.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
     else:
