@@ -1,83 +1,144 @@
 """
-팀 점유율 6조건 Ablation 및 동일 분모(Same-Denominator) 검증 스크립트
-(KOR vs CZE 0~35s, 유효 GT 1,438프레임 기준)
+점유 정확도 재현 스크립트.
 
-핵심 원칙:
-- 예측 점유율과 실제(GT) 점유율을 반드시 동일한 분모(전체 유효 구간 vs 실제 판정 구간)에서 비교하여
-  분모 불일치로 인한 오차 착시를 방지합니다.
+1) 저장된 예측만으로 README 표 재현 (영상, GPU 불필요)
+    python experiments/eval_possession.py
+
+2) 탐지 특징 파일에서 예측을 다시 만들고 채점
+    python experiments/eval_possession.py --features features.pkl --save
 """
-import os
+import argparse
+import json
+import pickle
 import sys
+from pathlib import Path
+
 import numpy as np
 
-sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from player_ball_assigner import smooth_team_ball_control
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+from possession import (  # noqa: E402
+    BallPathConfig,
+    accuracy_ceiling_by_label_flip,
+    judge_possession,
+    kit_team_ids,
+    score_possession,
+    select_ball_path,
+    vote_teams,
+)
+
+LABELS = HERE / "data" / "possession_labels.json"
+PREDICTIONS = HERE / "data" / "possession_predictions.json"
 
 
-# KOR vs CZE 0~35s 구간별 수동 GT (1=KOR, 2=CZE, 0=볼아웃/슛/화면전환 제외)
-KOR_CZE_GT_SEGMENTS = [
-    (0.0, 9.0, 2),
-    (9.0, 11.0, 0),
-    (11.0, 13.0, 1),
-    (13.0, 17.0, 0),
-    (17.0, 20.0, 1),
-    (20.0, 22.0, 0),
-    (22.0, 26.0, 1),
-    (26.0, 27.0, 0),
-    (27.0, 28.0, 2),
-    (28.0, 29.0, 0),
-    (29.0, 32.0, 1),
-    (32.0, 33.0, 0),
-    (33.0, 35.0, 1),
-]
-
-
-def build_frame_gt(num_frames: int, fps: float = 59.94) -> np.ndarray:
-    gt = np.zeros(num_frames, dtype=int)
-    for start_s, end_s, team in KOR_CZE_GT_SEGMENTS:
-        s_idx = int(round(start_s * fps))
-        e_idx = min(num_frames, int(round(end_s * fps)))
-        gt[s_idx:e_idx] = team
+def build_labels(segments, n, fps):
+    gt = np.zeros(n, int)
+    for start, end, team in segments:
+        gt[int(start * fps) : min(n, int(end * fps))] = team
     return gt
 
 
-def evaluate_possession(pred_seq: np.ndarray, gt_seq: np.ndarray) -> dict:
-    valid_mask = np.isin(gt_seq, [1, 2])
-    gt_valid = gt_seq[valid_mask]
-    pred_valid = pred_seq[valid_mask]
+def rle(seq):
+    seq = np.asarray(seq)
+    edge = np.r_[0, np.where(np.diff(seq) != 0)[0] + 1, len(seq)]
+    return [[int(seq[a]), int(b - a)] for a, b in zip(edge[:-1], edge[1:])]
 
-    assigned_mask = np.isin(pred_valid, [1, 2])
-    n_valid = int(np.sum(valid_mask))
-    n_assigned = int(np.sum(assigned_mask))
 
-    correct = int(np.sum(pred_valid[assigned_mask] == gt_valid[assigned_mask]))
-    overall_acc = correct / max(1, n_valid) * 100.0
-    assigned_acc = correct / max(1, n_assigned) * 100.0
-    unassigned_rate = (n_valid - n_assigned) / max(1, n_valid) * 100.0
+def unrle(pairs):
+    return np.concatenate([np.full(k, v) for v, k in pairs])
 
-    # 1) 전체 유효 구간 동일 분모 비교
-    gt_kor_all = float(np.mean(gt_valid == 1) * 100.0)
-    pred_kor_all = float(np.sum(pred_valid == 1) / max(1, n_valid) * 100.0)
 
-    # 2) 실제 판정 완료 구간 동일 분모 비교 (분모 불일치 방지!)
-    gt_kor_assigned = float(np.mean(gt_valid[assigned_mask] == 1) * 100.0) if n_assigned else np.nan
-    pred_kor_assigned = float(np.mean(pred_valid[assigned_mask] == 1) * 100.0) if n_assigned else np.nan
+def top1_ball(balls, min_conf=0.2, reset_after=10):
+    """예전 방식: 프레임당 신뢰도 1위 하나만 고른 뒤 급점프 제거, 선형 보간, 앞뒤 복사."""
+    import pandas as pd
 
+    n, box = len(balls), np.full((len(balls), 4), np.nan)
+    for t, c in enumerate(balls):
+        c = c[c[:, 4] >= min_conf] if len(c) else c
+        if len(c):
+            box[t] = c[c[:, 4].argmax(), :4]
+    last, last_t, rejects = None, None, 0
+    for t in range(n):
+        if np.isnan(box[t, 0]):
+            continue
+        xy = np.array([(box[t, 0] + box[t, 2]) / 2, (box[t, 1] + box[t, 3]) / 2])
+        if last is not None and np.hypot(*(xy - last)) > min(80.0 * (t - last_t), 300.0):
+            rejects += 1
+            if reset_after is None or rejects < reset_after:
+                box[t] = np.nan
+                continue
+        last, last_t, rejects = xy, t, 0
+    return pd.DataFrame(box).interpolate(limit_area="inside").bfill().ffill().to_numpy()
+
+
+def cluster_teams(colors, tracks, n_init):
+    """선수가 가장 많은 프레임에서 두 팀 색을 배우고, 이후 색 표본마다 팀 번호를 매깁니다."""
+    from sklearn.cluster import KMeans
+
+    by_frame = {}
+    for samples in colors.values():
+        for f, *bgr in samples:
+            if f < n_init:
+                by_frame.setdefault(int(f), []).append(bgr)
+    km = KMeans(n_clusters=2, n_init=10, random_state=0).fit(max(by_frame.values(), key=len))
+    kit = kit_team_ids(dict(enumerate(km.cluster_centers_)))
+    return {p: [kit[int(k)] for k in km.predict([s[1:] for s in v])] for p, v in colors.items()}
+
+
+def predict(features, model, n_init):
+    tracks, balls = features["tracks"][model], features["balls"][model]
+    pitch = [f[:, 0] for f in features["feat"][model]]
+    votes = cluster_teams(features["colors"][model], tracks, n_init)
+    first, major = {p: v[0] for p, v in votes.items()}, vote_teams(votes)
+    cam, cuts = features["cam"], features["cut"]
+    zero = np.zeros_like(cam)
+    path = select_ball_path(balls, cam, cuts, pitch)
     return {
-        "n_valid": n_valid,
-        "n_assigned": n_assigned,
-        "correct": correct,
-        "overall_acc_pct": overall_acc,
-        "assigned_acc_pct": assigned_acc,
-        "unassigned_rate_pct": unassigned_rate,
-        "gt_kor_all_pct": gt_kor_all,
-        "pred_kor_all_pct": pred_kor_all,
-        "error_all_pp": abs(pred_kor_all - gt_kor_all),
-        "gt_kor_assigned_pct": gt_kor_assigned,
-        "pred_kor_assigned_pct": pred_kor_assigned,
-        "error_assigned_same_denom_pp": abs(pred_kor_assigned - gt_kor_assigned) if n_assigned else np.nan,
+        "1_original": judge_possession(tracks, top1_ball(balls, reset_after=None), first),
+        "2_filter_reset": judge_possession(tracks, top1_ball(balls), first),
+        "3_team_vote": judge_possession(tracks, top1_ball(balls), major),
+        "4_ball_path": judge_possession(tracks, path, major, cuts=cuts),
+        "4a_no_pitch": judge_possession(tracks, select_ball_path(balls, cam, cuts, None), major, cuts=cuts),
+        "4b_no_camera": judge_possession(tracks, select_ball_path(balls, zero, cuts, pitch), major, cuts=cuts),
     }
 
 
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--features", help="탐지 특징 pickle (본인이 만든 파일만 여세요)")
+    ap.add_argument("--save", action="store_true", help="예측을 data/possession_predictions.json에 저장")
+    args = ap.parse_args()
+    labels = json.loads(LABELS.read_text(encoding="utf-8"))
+
+    if args.features:
+        with open(args.features, "rb") as f:
+            features = pickle.load(f)
+        fps = float(features["fps"])
+        preds = {m: predict(features, m, int(35 * fps)) for m in features["tracks"]}
+        if args.save:
+            data = {"fps": fps, "runs": {m: {k: rle(v) for k, v in r.items()} for m, r in preds.items()}}
+            PREDICTIONS.write_text(json.dumps(data, separators=(",", ":")), encoding="utf-8")
+    else:
+        data = json.loads(PREDICTIONS.read_text(encoding="utf-8"))
+        fps = data["fps"]
+        preds = {m: {k: unrle(v) for k, v in r.items()} for m, r in data["runs"].items()}
+
+    for split in ("dev", "test"):
+        if not labels[split]:
+            print(f"\n[{split}] 정답 없음")
+            continue
+        print(f"\n[{split}]  조건 | 전체 정확도 | 판정 구간 정확도 | 미판정 | 정답/유효 | 예전 채점 방식")
+        for model, runs in preds.items():
+            for name, p in runs.items():
+                gt = build_labels(labels[split], len(p), fps)
+                s = score_possession(p, gt)
+                old, flipped = accuracy_ceiling_by_label_flip(p, gt)
+                print(
+                    f"{model:18s} {name:16s} | {s['accuracy_all']:5.1f} | {s['accuracy_judged']:5.1f} | "
+                    f"{s['unjudged_rate']:5.1f} | {s['correct']}/{s['valid']} | "
+                    f"{old['accuracy_all']:.1f}{' (팀 뒤바뀜)' if flipped else ''}"
+                )
+
+
 if __name__ == "__main__":
-    print("Import evaluate_possession(pred_seq, gt_seq) with your track predictions to run 6-condition ablation.")
+    main()

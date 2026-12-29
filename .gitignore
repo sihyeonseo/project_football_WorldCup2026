@@ -1,0 +1,11 @@
+__pycache__/
+*.pyc
+.ipynb_checkpoints/
+.pytest_cache/
+stubs/
+models/
+input_videos/
+output_videos/
+*.pt
+*.pkl
+.env
