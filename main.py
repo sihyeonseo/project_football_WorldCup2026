@@ -5,9 +5,9 @@ import numpy as np
 from utils import read_video, get_video_fps, save_video
 from trackers import Tracker
 from team_assigner import TeamAssigner
-from player_ball_assigner import PlayerBallAssigner, smooth_team_ball_control
+from player_ball_assigner import smooth_team_ball_control
 from camera_movement_estimator import CameraMovementEstimator
-from possession import BallPathConfig, judge_possession, select_ball_path, vote_teams
+from possession import BallPathConfig, judge_possession, nearest_player, select_ball_path, vote_teams
 from possession.scene import SceneReader
 
 
@@ -67,13 +67,13 @@ def main():
     if args.ball_method == "path":
         reader = SceneReader()
         scene = [
-            reader.read(frame, [p["bbox"] for p in tracks["players"][i].values()], ball_candidates[i])
+            reader.read(frame, [p["bbox"] for p in tracks["players"][i].values()])
             for i, frame in enumerate(video_frames)
         ]
-        camera, cuts, pitch = zip(*scene)
+        camera, cuts = zip(*scene)
         k = video_frames[0].shape[1] / 1280  # 기준값은 1280px 폭에서 정했습니다
         path = select_ball_path(
-            ball_candidates, camera, cuts, pitch, BallPathConfig(off_pitch_margin=15 * k, speed_scale=25 * k)
+            ball_candidates, camera, cuts, BallPathConfig(static_radius=12 * k, speed_scale=25 * k)
         )
         tracks["ball"] = [{} if np.isnan(b).any() else {1: {"bbox": b.tolist()}} for b in path]
     elif args.ball_method == "kalman":
@@ -106,11 +106,11 @@ def main():
 
     # 6. 팀 점유 판정
     max_distance = 70.0 * video_frames[0].shape[1] / 1280
-    player_assigner = PlayerBallAssigner(max_distance)
     ball_boxes = [f.get(1, {}).get("bbox", [np.nan] * 4) for f in tracks["ball"]]
     for frame_num, player_track in enumerate(tracks["players"]):
-        assigned_player = player_assigner.assign_ball_to_player(player_track, ball_boxes[frame_num])
-        if assigned_player != -1:
+        boxes = {i: p["bbox"] for i, p in player_track.items()}
+        assigned_player = nearest_player(boxes, ball_boxes[frame_num], max_distance)
+        if assigned_player is not None:
             player_track[assigned_player]["has_ball"] = True
     team_ball_control = judge_possession(
         [{i: p["bbox"] for i, p in f.items()} for f in tracks["players"]], ball_boxes, teams, max_distance, cuts

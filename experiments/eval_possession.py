@@ -18,6 +18,7 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from possession import (  # noqa: E402
+    BallPathConfig,
     accuracy_ceiling_by_label_flip,
     judge_possession,
     kit_team_ids,
@@ -84,23 +85,33 @@ def cluster_teams(colors, tracks, n_init):
     return {p: [kit[int(k)] for k in km.predict([s[1:] for s in v])] for p, v in colors.items()}
 
 
+def nearest_foot_corner(players, ball_box, max_distance=70.0):
+    """예전 거리 규칙: 상자 아래쪽 두 꼭짓점 중 가까운 쪽, 가로와 세로를 같게 셉니다."""
+    if np.isnan(ball_box).any():
+        return None
+    cx, cy = (ball_box[0] + ball_box[2]) / 2, (ball_box[1] + ball_box[3]) / 2
+    dist = {i: min(np.hypot(b[0] - cx, b[3] - cy), np.hypot(b[2] - cx, b[3] - cy)) for i, b in players.items()}
+    best = min(dist, key=dist.get, default=None)
+    return best if best is not None and dist[best] < max_distance else None
+
+
 def predict(features, model, n_init):
-    tracks, raw = features["tracks"][model], features["balls"][model]
+    tracks = features["tracks"][model]
     # main.py와 같은 조건: 신뢰도 0.1 이상 후보만 씁니다
-    balls = [b[b[:, 4] >= 0.1] for b in raw]
-    pitch = [f[b[:, 4] >= 0.1, 0] for f, b in zip(features["feat"][model], raw)]
+    balls = [b[b[:, 4] >= 0.1] for b in features["balls"][model]]
     votes = cluster_teams(features["colors"][model], tracks, n_init)
     first, major = {p: v[0] for p, v in votes.items()}, vote_teams(votes)
     cam, cuts = features["cam"], features["cut"]
-    zero = np.zeros_like(cam)
-    path = select_ball_path(balls, cam, cuts, pitch)
+    old = {"nearest": nearest_foot_corner}
+    path = select_ball_path(balls, cam, cuts, BallPathConfig(static_penalty=0.0))
+    moving = select_ball_path(balls, cam, cuts)
     return {
-        "1_original": judge_possession(tracks, top1_ball(balls, reset_after=None), first),
-        "2_filter_reset": judge_possession(tracks, top1_ball(balls), first),
-        "3_team_vote": judge_possession(tracks, top1_ball(balls), major),
-        "4_ball_path": judge_possession(tracks, path, major, cuts=cuts),
-        "4a_no_pitch": judge_possession(tracks, select_ball_path(balls, cam, cuts, None), major, cuts=cuts),
-        "4b_no_camera": judge_possession(tracks, select_ball_path(balls, zero, cuts, pitch), major, cuts=cuts),
+        "1_original": judge_possession(tracks, top1_ball(balls, reset_after=None), first, **old),
+        "2_filter_reset": judge_possession(tracks, top1_ball(balls), first, **old),
+        "3_team_vote": judge_possession(tracks, top1_ball(balls), major, **old),
+        "4_ball_path": judge_possession(tracks, path, major, cuts=cuts, **old),
+        "5_static_ball": judge_possession(tracks, moving, major, cuts=cuts, **old),
+        "6_foot_distance": judge_possession(tracks, moving, major, cuts=cuts),
     }
 
 
@@ -128,7 +139,10 @@ def main():
         if not labels[split]:
             print(f"\n[{split}] 정답 없음")
             continue
-        print(f"\n[{split}]  조건 | 전체 정확도 | 판정 구간 정확도 | 미판정 | 정답/유효 | 예전 채점 방식")
+        gt = build_labels(labels[split], len(next(iter(next(iter(preds.values())).values()))), fps)
+        kor = 100.0 * (gt[gt > 0] == 1).mean()
+        print(f"\n[{split}] 한 팀만 계속 답할 때의 정확도: {max(kor, 100 - kor):.1f}")
+        print(f"[{split}]  조건 | 전체 정확도 | 판정 구간 정확도 | 미판정 | 정답/유효 | 예전 채점 방식")
         for model, runs in preds.items():
             for name, p in runs.items():
                 gt = build_labels(labels[split], len(p), fps)
