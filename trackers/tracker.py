@@ -167,7 +167,7 @@ class Tracker:
                 return pickle.load(f)
 
         detections = self.detect_frames(frames)
-        tracks = {"players": [], "referees": [], "ball": []}
+        tracks = {"players": [], "referees": [], "ball": [], "ball_candidates": []}
 
         for frame_num, detection in enumerate(detections):
             cls_names = detection.names
@@ -194,6 +194,12 @@ class Tracker:
                     tracks["players"][frame_num][track_id] = {"bbox": bbox}
                 elif cls_id == cls_names_inv["referee"]:
                     tracks["referees"][frame_num][track_id] = {"bbox": bbox}
+
+            # 경로 선택(possession.select_ball_path)에 쓸 공 후보 전체
+            is_ball = detection_supervision.class_id == cls_names_inv["ball"]
+            tracks["ball_candidates"].append(
+                np.column_stack([detection_supervision.xyxy[is_ball], detection_supervision.confidence[is_ball]])
+            )
 
             # 공은 ByteTrack 미적용 → 프레임당 최고 신뢰도 1개 선택
             best_ball_bbox = None

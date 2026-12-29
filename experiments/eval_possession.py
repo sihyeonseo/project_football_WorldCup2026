@@ -18,7 +18,6 @@ import numpy as np
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE.parent))
 from possession import (  # noqa: E402
-    BallPathConfig,
     accuracy_ceiling_by_label_flip,
     judge_possession,
     kit_team_ids,
@@ -86,8 +85,10 @@ def cluster_teams(colors, tracks, n_init):
 
 
 def predict(features, model, n_init):
-    tracks, balls = features["tracks"][model], features["balls"][model]
-    pitch = [f[:, 0] for f in features["feat"][model]]
+    tracks, raw = features["tracks"][model], features["balls"][model]
+    # main.py와 같은 조건: 신뢰도 0.1 이상 후보만 씁니다
+    balls = [b[b[:, 4] >= 0.1] for b in raw]
+    pitch = [f[b[:, 4] >= 0.1, 0] for f, b in zip(features["feat"][model], raw)]
     votes = cluster_teams(features["colors"][model], tracks, n_init)
     first, major = {p: v[0] for p, v in votes.items()}, vote_teams(votes)
     cam, cuts = features["cam"], features["cut"]

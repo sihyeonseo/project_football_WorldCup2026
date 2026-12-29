@@ -62,12 +62,16 @@ class TeamAssigner:
         self.team_colors[1] = kmeans.cluster_centers_[0]
         self.team_colors[2] = kmeans.cluster_centers_[1]
 
+    def predict_team(self, frame: np.ndarray, player_bbox) -> int:
+        """한 프레임의 유니폼 색으로 팀 번호를 정합니다. 결과를 저장하지 않습니다."""
+        player_color = self.get_player_color(frame, player_bbox)
+        return int(self.kmeans.predict(player_color.reshape(1, -1))[0]) + 1
+
     def get_player_team(self, frame: np.ndarray, player_bbox, player_id: int) -> int:
         if player_id in self.player_team_dict:
             return self.player_team_dict[player_id]
 
-        player_color = self.get_player_color(frame, player_bbox)
-        team_id = int(self.kmeans.predict(player_color.reshape(1, -1))[0]) + 1
+        team_id = self.predict_team(frame, player_bbox)
 
         self.player_team_dict[player_id] = team_id
         return team_id
