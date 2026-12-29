@@ -1,0 +1,23 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="352" viewBox="0 0 760 352" font-family="-apple-system,'Segoe UI','Apple SD Gothic Neo','Malgun Gothic',sans-serif" role="img" aria-label="점유 정확도: 27.1, 49.9, 54.5, 61.5퍼센트. 한 팀만 답할 때 58.3퍼센트, 기존 모델 65.2퍼센트">
+<rect width="760" height="352" fill="#fff"/>
+<text x="24" y="32" font-size="16" font-weight="700" fill="#203D35">세 가지 원인을 차례로 고치자 27.1%에서 61.5%가 됐습니다</text>
+<text x="24" y="52" font-size="12" fill="#50665E">YOLO26m 점유 정확도(%), 0~35초의 1,438프레임 전체 기준</text>
+<text x="24" y="97" font-size="13" font-weight="700" fill="#203D35">처음 상태</text><text x="24" y="113" font-size="11" fill="#50665E">공 하나만 고르고 첫 프레임으로 팀 결정</text>
+<path d="M250 86h141.7a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-141.7z" fill="#9DB3A8"/>
+<text x="403.7" y="102" font-size="13" font-weight="700" fill="#203D35">27.1</text>
+<text x="24" y="143" font-size="13" font-weight="700" fill="#203D35">공 필터 수정</text><text x="24" y="159" font-size="11" fill="#50665E">첫 오탐이 뒤의 공을 막지 않게 재설정</text>
+<path d="M250 132h264.2a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-264.2z" fill="#9DB3A8"/>
+<text x="526.2" y="148" font-size="13" font-weight="700" fill="#203D35">49.9</text>
+<text x="24" y="189" font-size="13" font-weight="700" fill="#203D35">선수 팀 다수결</text><text x="24" y="205" font-size="11" fill="#50665E">여러 프레임의 유니폼 색으로 결정</text>
+<path d="M250 178h288.9a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-288.9z" fill="#9DB3A8"/>
+<text x="550.9" y="194" font-size="13" font-weight="700" fill="#203D35">54.5</text>
+<text x="24" y="235" font-size="13" font-weight="700" fill="#203D35">공 경로 선택</text><text x="24" y="251" font-size="11" fill="#50665E">후보를 모두 남기고 움직임까지 비교</text>
+<path d="M250 224h326.6a4 4 0 0 1 4 4v14a4 4 0 0 1 -4 4h-326.6z" fill="#203D35"/>
+<text x="588.6" y="240" font-size="13" font-weight="700" fill="#203D35">61.5</text>
+<line x1="250" y1="78" x2="250" y2="260" stroke="#C8D4C9"/>
+<line x1="563.4" y1="78" x2="563.4" y2="268" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="566.4" y="280" font-size="11.5" text-anchor="end" fill="#8A4A28">한 팀만 계속 답할 때 58.3</text>
+<line x1="600.5" y1="78" x2="600.5" y2="288" stroke="#B5653A" stroke-width="1.5" stroke-dasharray="4 3"/>
+<text x="603.5" y="300" font-size="11.5" text-anchor="end" fill="#8A4A28">기존 모델 YOLOv5m, 수정 전 65.2</text>
+<text x="24" y="336" font-size="11" fill="#50665E">오류를 찾는 데 쓴 구간의 값입니다. 처음 보는 구간의 평가는 진행 중입니다.</text>
+</svg>
